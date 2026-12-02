@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Telefon Xəritəsi</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      background: #111827;
+      color: #ffffff;
+    }
+    #bar {
+      padding: 10px 14px;
+      background: #1f2937;
+      font-size: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #map {
+      height: calc(100vh - 46px);
+      width: 100%;
+    }
+    a {
+      color: #60a5fa;
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="bar">
+    <span id="status">Koordinat yüklənir...</span>
+    <a id="osmLink" href="#" target="_blank">OpenStreetMap-da aç</a>
+  </div>
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const DB_URL = "https://esp32-tracker-f8c1f-default-rtdb.firebaseio.com/phone_location.json";
+
+    const map = L.map("map").setView([40.4093, 49.8671], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap"
+    }).addTo(map);
+
+    let marker = null;
+    let firstLoad = true;
+
+    function findCoords(obj) {
+      if (!obj || typeof obj !== "object") return null;
+
+      const latKeys = ["lat", "latitude", "phoneLat", "y"];
+      const lngKeys = ["lng", "lon", "longitude", "phoneLng", "x"];
+
+      let lat = null;
+      let lng = null;
+
+      for (const k of latKeys) {
+        if (typeof obj[k] === "number") { lat = obj[k]; break; }
+        if (typeof obj[k] === "string" && !isNaN(parseFloat(obj[k]))) { lat = parseFloat(obj[k]); break; }
+      }
+
+      for (const k of lngKeys) {
+        if (typeof obj[k] === "number") { lng = obj[k]; break; }
+        if (typeof obj[k] === "string" && !isNaN(parseFloat(obj[k]))) { lng = parseFloat(obj[k]); break; }
+      }
+
+      if (lat !== null && lng !== null) return { lat, lng };
+
+      for (const key of Object.keys(obj)) {
+        const found = findCoords(obj[key]);
+        if (found) return found;
+      }
+      return null;
+    }
+
+    async function fetchLocation() {
+      const statusEl = document.getElementById("status");
+      const linkEl = document.getElementById("osmLink");
+
+      try {
+        const res = await fetch(DB_URL + "?t=" + Date.now());
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const coords = findCoords(data);
+
+        if (!coords) {
+          statusEl.textContent = "Firebase-də uyğun koordinat tapılmadı";
+          return;
+        }
+
+        const { lat, lng } = coords;
+        statusEl.textContent = `Koordinat: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        linkEl.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`;
+
+        if (!marker) {
+          marker = L.marker([lat, lng]).addTo(map).bindPopup("Telefonun yeri");
+        } else {
+          marker.setLatLng([lat, lng]);
+        }
+
+        if (firstLoad) {
+          map.setView([lat, lng], 16);
+          firstLoad = false;
+        } else {
+          map.panTo([lat, lng]);
+        }
+      } catch (err) {
+        statusEl.textContent = "Məlumat alınmadı (" + err.message + ")";
+      }
+    }
+
+    fetchLocation();
+    setInterval(fetchLocation, 5000);
+  </script>
+</body>
+</html>
